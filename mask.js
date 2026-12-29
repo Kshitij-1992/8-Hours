@@ -135,6 +135,22 @@ const Mask = (() => {
     return { Y, mb: t.m[1], mr: t.m[2], a: t.rr / D, b: -2 * t.br / D, c: t.bb / D, tone };
   }
 
+  // The white of the eye looks much the same on everyone, so its tint shows the colour of the lamp.
+  function eyeWhite(px, W, H, f) {
+    const all = [];
+    for (const ids of EYES) {
+      const q = pick(f, ids), xs = q.map(a => a[0]), ys = q.map(a => a[1]), x0 = Math.floor(Math.min(...xs)), y0 = Math.floor(Math.min(...ys));
+      const w = Math.ceil(Math.max(...xs)) - x0, h = Math.ceil(Math.max(...ys)) - y0;
+      if (w < 14 || h < 5 || x0 < 0 || y0 < 0 || x0 + w > W || y0 + h > H) continue;
+      const z = shape(w, h, [q.map(a => [a[0] - x0, a[1] - y0])]), v = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (z[y * w + x] > .9) { const o = ((y + y0) * W + x + x0) * 4; v.push([Effects.luma(px[o], px[o + 1], px[o + 2]), px[o], px[o + 1], px[o + 2]]); }
+      v.sort((a, b) => a[0] - b[0]); all.push(...v.slice(v.length * .68 | 0, v.length * .93 | 0));
+    }
+    if (all.length < 24) return null;
+    const m = [1, 2, 3].map(k => all.reduce((a, v) => a + v[k], 0) / all.length / 255);
+    return Math.max(...m) > .16 && Math.max(...m) < .97 ? m : null;
+  }
+
   async function personOutline(cv) {
     if (!person) return null;
     try {
@@ -169,6 +185,21 @@ const Mask = (() => {
     return out;
   }
 
+  // Fills small islands inside the skin (a shadow, a mole, noise) unless they are clearly something else.
+  function fillGaps(m, far, w, h, limit) {
+    const lab = new Uint8Array(w * h), q = new Int32Array(w * h);
+    for (let s = 0; s < lab.length; s++) {
+      if (lab[s] || m[s] >= .5) continue;
+      let a = 0, b = 0, edge = false, sum = 0; q[b++] = s; lab[s] = 1;
+      while (a < b) {
+        const i = q[a++], x = i % w; sum += Math.min(far[i], 120);
+        if (!x || x === w - 1 || i < w || i + w >= lab.length) { edge = true; continue; }
+        for (const j of [i - 1, i + 1, i - w, i + w]) if (!lab[j] && m[j] < .5) { lab[j] = 1; q[b++] = j; }
+      }
+      if (!edge && b < limit && sum / b < 60) for (let k = 0; k < b; k++) m[q[k]] = Math.max(m[q[k]], .9);
+    }
+  }
+
   /* Returns one entry per person: position, outline, average tone, and cropped byte maps. */
   async function analyse(cv) {
     await load();
@@ -187,7 +218,9 @@ const Mask = (() => {
       if (seg) for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (oval[y * w + x] > .5) { area++; segHere += seg[(y + Y0) * W + x + X0]; }
       const useSeg = !!seg && segHere / Math.max(1, area) > .55;
 
-      const inner = new Float32Array(w * h), outer = new Float32Array(w * h), bright = new Float32Array(w * h);
+      // Colours are read from a slightly blurred copy, so grain in dim photos does not make holes.
+      const seen = [0, 1, 2].map(c => { const a = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0, o = ((y + Y0) * W + X0) * 4 + c; x < w; x++, o += 4) a[y * w + x] = px[o] / 255; return box(a, w, h, f.w * .009); });
+      const inner = new Float32Array(w * h), far = new Float32Array(w * h), outer = new Float32Array(w * h), bright = new Float32Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y * w + x, gi = (y + Y0) * W + x + X0;
         // Each pixel belongs to the closest person, measured in face widths.
@@ -195,20 +228,22 @@ const Mask = (() => {
         let other = false;
         for (const g of good) if (g !== f && ((x + X0 - g.cx) ** 2 + (y + Y0 - g.cy) ** 2) / g.w ** 2 < mine) { other = true; break; }
         if (other) continue;
-        const o = gi * 4, r = px[o] / 255, g = px[o + 1] / 255, b = px[o + 2] / 255, Y = Effects.luma(r, g, b);
+        const r = seen[0][i], g = seen[1][i], b = seen[2][i], Y = Effects.luma(r, g, b);
         // Colour differences shrink in shadow, so compare them at the same brightness.
         bright[i] = Y / M.Y;
         const k = clamp(M.Y / Math.max(Y, .02), .7, 3.2), db = (b - Y) * k - M.mb, dr = (r - Y) * k - M.mr;
         const d = M.a * db * db + M.b * db * dr + M.c * dr * dr;
+        far[i] = d + (Y < .3 * M.Y ? 99 : 0) + (useSeg && seg[gi] < .5 ? 99 : 0);
         if (oval[i] > .02) inner[i] = oval[i] * (1 - step(16, 40, d));
         // Real skin turns warmer and redder in shadow, so allow more change close to the face (forehead, neck).
         const near = 1 - step(1.3, 2.4, Math.sqrt(mine)), rich = ((b - Y) * k * M.mb + (r - Y) * k * M.mr) / (M.mb * M.mb + M.mr * M.mr); // below 1 is greyer than this skin, such as cloth
-        const limit = 6 + 15 * near * step(.95, 1.2, rich);
-        let v = (1 - step(limit, limit + 13, d)) * step(.3, .46, Y / M.Y) * (1 - step(0, .16, Y - Math.max(1.35 * M.Y, M.Y + .22)));
+        const limit = 6 + 22 * near * step(.95, 1.2, rich) * (1 - step(1.6, 1.95, rich));
+        let v = (1 - step(limit, limit + 13, d)) * step(.2, .36, Y / M.Y) * (1 - step(0, .16, Y - Math.max(1.35 * M.Y, M.Y + .22)));
         if (useSeg) v *= step(.35, .75, seg[gi]);
         outer[i] = v;
       }
       const joined = connected(oval, box(outer, w, h, f.w * .01), w, h, f, useSeg, f.cx - X0, f.cy - Y0);
+      fillGaps(joined, far, w, h, .02 * f.w * f.w);
       // Close pinholes left by lines, moles and shine, then cut out the features.
       const inS = soften(inner, w, h, f.w * .018), outS = soften(joined, w, h, f.w * .012);
       // Deep shadow fades out gradually, so no line shows where it begins.
@@ -218,18 +253,21 @@ const Mask = (() => {
       const under = soften(shape(w, h, UNDER.map(local)), w, h, f.w * .025);
       const shine = soften(shape(w, h, [...SHINE_CHEEKS.map(local), local(FOREHEAD)]), w, h, f.w * .06);
       const nose = soften(shape(w, h, [local(NOSE)], f.w * .03), w, h, f.w * .02);
-      const sk = new Uint8Array(w * h), un = new Uint8Array(w * h), sh = new Uint8Array(w * h);
+      const sk = new Uint8Array(w * h), un = new Uint8Array(w * h), sh = new Uint8Array(w * h), li = new Uint8Array(w * h), fe = new Uint8Array(w * h);
+      const face = soften(oval, w, h, f.w * .02);
       let bx0 = w, bx1 = 0, by0 = h, by1 = 0;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y * w + x;
-        const v = Math.max(step(.3, .75, inS[i]) * step(.1, .42, lit[i]), step(.12, .8, outS[i]) * step(.2, .55, lit[i])) * (1 - holes[i]) * (1 - .85 * brow[i]);
+        const v = Math.max(step(.3, .75, inS[i]) * step(.1, .42, lit[i]), step(.12, .8, outS[i]) * step(.1, .4, lit[i])) * (1 - holes[i]) * (1 - .85 * brow[i]);
         if (v > .01) { sk[i] = v * 255; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+        // Light falls on the whole face, lips and eyes included, or they look dark against brighter skin.
+        fe[i] = Math.min(1, holes[i] + brow[i]) * face[i] * 255; li[i] = Math.max(v * 255, fe[i]);
         un[i] = under[i] * 255; sh[i] = Math.min(1, shine[i] * 1.1 + nose[i] * .8) * 255;
       }
       const cw = Math.max(1, bx1 - bx0 + 1), ch = Math.max(1, by1 - by0 + 1);
       const crop = a => { const o = new Uint8Array(cw * ch); for (let y = 0; y < ch; y++) o.set(a.subarray((y + by0) * w + bx0, (y + by0) * w + bx0 + cw), y * cw); return o; };
-      f.maps = { x: X0 + bx0, y: Y0 + by0, w: cw, h: ch, skin: crop(sk), under: crop(un), shine: crop(sh) };
-      f.outline = pick(f, OVAL); f.tone = M.tone; delete f.p;
+      f.maps = { x: X0 + bx0, y: Y0 + by0, w: cw, h: ch, skin: crop(sk), under: crop(un), shine: crop(sh), light: crop(li), features: crop(fe) };
+      f.outline = pick(f, OVAL); f.tone = M.tone; f.white = eyeWhite(px, W, H, f); delete f.p;
     }
     return good;
   }

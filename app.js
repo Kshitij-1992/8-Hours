@@ -1,10 +1,10 @@
 /* App: opens a photo, shows the edit, and saves a full-size copy. */
 {
   const $ = id => document.getElementById(id), root = $('edit');
-  const START = { young: 60, bright: 45, glow: 30, fair: 20 };
-  const NAMES = { young: 'Younger', bright: 'Brighter', glow: 'Glow', fair: 'Fairer' };
+  const START = { young: 60, bright: 50, glow: 35, fair: 10, clean: 70 };
+  const NAMES = { young: 'Younger', bright: 'Brighter', glow: 'Glow', fair: 'Fairer', clean: 'Clean light' };
   const MAX_FULL = 12e6, MAX_VIEW = 1280;
-  let photo = null, people = [], layers = [], values = { ...START }, hours = 8, original = null, base = 'photo', ticket = 0, blobUrl = null, finished = null;
+  let photo = null, people = [], layers = [], values = { ...START }, hours = 8, original = null, light = null, base = 'photo', ticket = 0, blobUrl = null, finished = null;
   const view = $('view'), ctx = view.getContext('2d', { willReadFrequently: true });
   const pause = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
   const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -27,7 +27,7 @@
   $('reset').onclick = () => { values = { ...START }; hours = 8; showValues(); redraw(); };
   showValues();
   // The hours scale all four effects together: 0 is the original photo, 8 is the full effect.
-  const strengths = () => { const k = hours / 800; return { young: values.young * k, bright: values.bright * k, glow: values.glow * k, fair: values.fair * k }; };
+  const strengths = () => { const k = hours / 800; return { young: values.young * k, bright: values.bright * k, glow: values.glow * k, fair: values.fair * k, clean: values.clean * k }; };
 
   // ---------- Opening ----------
   function busy(text) { root.classList.toggle('busy', !!text); if (text) $('busyText').textContent = text; }
@@ -57,7 +57,7 @@
     try { found = await Mask.analyse(view); }
     catch (e) { console.error(e); if (me === ticket) { busy(''); hint('The face finder could not start. Check your connection, then open the photo again.'); } return; }
     if (me !== ticket) return;
-    people = found.map(f => ({ ...f, on: true })); layers = []; busy(''); drawMarks();
+    people = found.map(f => ({ ...f, on: true })); light = Effects.readPhoto(original.data, people.map(f => f.white)); layers = []; busy(''); drawMarks();
     if (!people.length) return hint('No face found. Try a photo where the face is larger, well lit and turned to the camera.');
     hint(people.length === 1 ? 'Found 1 face.' : `Found ${people.length} faces. Tap a face to leave that person unedited.`);
     $('apply').disabled = false;
@@ -111,7 +111,7 @@
     return layers[i] ||= (() => {
       const f = people[i], m = f.maps, src = ctx.createImageData(m.w, m.h), O = original.data, W = original.width;
       for (let y = 0; y < m.h; y++) { const a = ((y + m.y) * W + m.x) * 4; src.data.set(O.subarray(a, a + m.w * 4), y * m.w * 4); }
-      return { src, L: Effects.prepare(src.data, m.w, m.h, { skin: floats(m.skin), under: floats(m.under), shine: floats(m.shine) }, f.w) };
+      return { src, L: Effects.prepare(src.data, m.w, m.h, { skin: floats(m.skin), under: floats(m.under), shine: floats(m.shine), light: floats(m.light), features: floats(m.features) }, f.w) };
     })();
   }
   let queued = false;
@@ -126,11 +126,12 @@
         const { src, L } = layerFor(i), m = f.maps, part = new Uint8ClampedArray(src.data);
         Effects.compose(L, s, f.tone, part, src.data);
         for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
-          const a = (y * m.w + x) * 4; if (!m.skin[a / 4]) continue;
+          const a = (y * m.w + x) * 4; if (!m.light[a / 4]) continue;
           const b = ((y + m.y) * W + x + m.x) * 4;
           for (let c = 0; c < 3; c++) out.data[b + c] += part[a + c] - src.data[a + c];
         }
       });
+      if (s.clean) Effects.applyTable(out.data, Effects.photoTable(light, s.clean));
       ctx.putImageData(out, 0, 0);
     });
   }
@@ -154,15 +155,19 @@
       for (let cy = Y0; cy < Y1; cy += CORE) for (let cx = X0; cx < X1; cx += CORE) {
         const ex = Math.min(X1, cx + CORE), ey = Math.min(Y1, cy + CORE);
         const x0 = Math.max(X0, cx - edge), y0 = Math.max(Y0, cy - edge), w = Math.min(X1, ex + edge) - x0, h = Math.min(Y1, ey + edge) - y0;
-        const skin = grow(m.skin, m, k, x0, y0, w, h); let any = false;
-        for (let y = cy - y0; y < ey - y0 && !any; y += 2) for (let x = cx - x0; x < ex - x0; x += 2) if (skin[y * w + x] > .004) { any = true; break; }
+        const map = a => grow(a, m, k, x0, y0, w, h), lit = map(m.light); let any = false;
+        for (let y = cy - y0; y < ey - y0 && !any; y += 2) for (let x = cx - x0; x < ex - x0; x += 2) if (lit[y * w + x] > .004) { any = true; break; }
         if (!any) continue;
         const src = p.getImageData(x0, y0, w, h), dst = o.getImageData(x0, y0, w, h);
-        const L = Effects.prepare(src.data, w, h, { skin, under: grow(m.under, m, k, x0, y0, w, h), shine: grow(m.shine, m, k, x0, y0, w, h) }, fw);
+        const L = Effects.prepare(src.data, w, h, { skin: map(m.skin), light: lit, features: map(m.features), under: map(m.under), shine: map(m.shine) }, fw);
         Effects.compose(L, s, f.tone, dst.data, src.data, { x0: cx - x0, y0: cy - y0, x1: ex - x0, y1: ey - y0 });
         o.putImageData(dst, x0, y0, cx - x0, cy - y0, ex - cx, ey - cy);
         await pause();
       }
+    }
+    if (s.clean) {
+      const t = Effects.photoTable(light, s.clean);
+      for (let y = 0; y < out.height; y += 512) { const d = o.getImageData(0, y, out.width, Math.min(512, out.height - y)); Effects.applyTable(d.data, t); o.putImageData(d, 0, y); await pause(); }
     }
     return out;
   }
