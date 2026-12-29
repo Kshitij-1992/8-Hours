@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>8 Hours</title>
+<meta name="claude:search" content="8 Hours is a phone photo retouching app that makes the people in a photo look well rested, like a beauty filter or skin retouch editor. Open a photo, tap Apply 8 hours, and skin becomes younger, brighter, glowing and fairer. A sleep slider from 0 to 8 sets the strength, and any face can be left unedited. The start screen shows a man and a woman under an orange blanket with a giant 8 rising behind them as night turns to morning.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#a9d3ea">
+<meta name="apple-mobile-web-app-title" content="8 Hours">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="start">
+
+<section id="start" aria-labelledby="brand">
+  <h1 id="brand" class="hidden">8 Hours</h1>
+  <div id="scene">
+    <svg id="stars" viewBox="0 0 400 260" preserveAspectRatio="xMidYMin slice" aria-hidden="true"><g fill="#f6eed6"><circle cx="38" cy="58" r="1.6"/><circle cx="92" cy="26" r="1.1"/><circle cx="148" cy="12" r="1.5"/><circle cx="262" cy="18" r="1.2"/><circle cx="322" cy="40" r="1.8"/><circle cx="372" cy="84" r="1.2"/><circle cx="18" cy="130" r="1.2"/><circle cx="384" cy="150" r="1.6"/><circle cx="60" cy="98" r="1"/><circle cx="346" cy="112" r="1"/></g></svg>
+    <div id="count" aria-hidden="true">8</div>
+    <div id="pair" role="img" aria-label="A man and a woman, tired at night and fresh in the morning"><img src="night.webp" alt="" width="1200" height="1044"><img id="am" src="morning.webp" alt="" width="1200" height="1044"></div>
+    <svg id="fold" viewBox="0 0 3000 176" aria-hidden="true"><path id="sheet" d="M0 26H1180C1290 26 1322 52 1370 88S1450 124 1504 124 1600 104 1640 62 1720 10 1800 10H3000V176H0Z"/><path id="cloth" d="M0 46H1170C1282 46 1312 72 1362 107S1446 143 1506 143 1610 124 1650 82 1728 30 1806 30H3000V176H0Z"/></svg>
+  </div>
+  <div id="blanket">
+    <div class="tuck">
+      <div id="hours" aria-hidden="true">HOURS</div>
+      <label for="sleep" id="mood">Slept 8 hours. Good morning.</label>
+      <input type="range" id="sleep" min="0" max="8" step="0.01" value="8">
+      <label class="main" id="openLabel"><input type="file" id="file" accept="image/*">Take or choose a photo</label>
+      <p id="startNote">Photos are edited on this device and never uploaded.</p>
+    </div>
+  </div>
+</section>
+
+<section id="edit" aria-label="Photo editor">
+  <header><button id="back" class="quiet">New photo</button><button id="save" class="small" disabled>Save</button></header>
+  <div id="stage"><div id="frame"><canvas id="view"></canvas><svg id="marks" aria-label="People found"></svg><span id="tag">Original</span></div>
+    <div id="busy" role="status"><b aria-hidden="true"><i>1<br>2<br>3<br>4<br>5<br>6<br>7<br>8</i></b><span id="busyText">Opening photo</span></div></div>
+  <div id="panel">
+    <p id="hint" role="status"></p>
+    <div id="night"><label for="strength"><b id="strengthOut">8</b><span>hours of sleep</span></label><input type="range" id="strength" min="0" max="8" step="1" value="8"></div>
+    <details id="fine"><summary>Fine-tune</summary><div id="sliders"></div></details>
+    <div id="row"><button id="compare" class="quiet">Hold for original</button><button id="reset" class="quiet">Reset</button></div>
+    <button id="apply" class="main">Apply 8 hours</button>
+  </div>
+</section>
+
+<dialog id="done" aria-labelledby="doneTitle">
+  <h2 id="doneTitle">Good morning</h2>
+  <img id="result" alt="Your finished photo">
+  <p id="doneNote"></p>
+  <button id="saveNow" class="main">Save photo</button>
+  <button id="close" class="quiet">Back to editing</button>
+</dialog>
+
+<script src="scene.js"></script>
+<script src="effects.js"></script>
+<script src="mask.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

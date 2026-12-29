@@ -1,0 +1,8 @@
+The fonts Unbounded and Figtree are licensed under the SIL Open Font License 1.1.
+
+This app uses MediaPipe Face Mesh and MediaPipe Selfie Segmentation by Google,
+licensed under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+Sources: npm packages @mediapipe/face_mesh 0.4.1633559619 and
+@mediapipe/selfie_segmentation 0.1.1675465747.
+Changed here: in lib/face, three helpers in the two *_wasm_bin.js files were
+rewritten so they do not generate code at run time. Everything else is as published.
